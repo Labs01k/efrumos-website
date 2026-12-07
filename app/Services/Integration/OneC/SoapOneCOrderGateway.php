@@ -271,16 +271,30 @@ class SoapOneCOrderGateway implements OneCOrderGateway
         }
 
         $ordersUsers = $order->ordersUsers;
-        $fullName = trim(($ordersUsers->name ?? '') . ' ' . ($ordersUsers->last_name ?? '')) ?: 'efrumos.md customer';
-        $cityCode = $this->cityMapper->cityCodeFor($ordersUsers->district_id ? (int) $ordersUsers->district_id : null);
+
+        // Для чекаута 'already'/'new' (залогиненный покупатель) сайт
+        // сохраняет имя/телефон/адрес только в профиль FrontUser, не в
+        // orders_users (пробел в OrderController::ajaxNewOrder — копирует их
+        // в orders_users только для order_type='without') — фолбэк на
+        // профиль, иначе 1С получает пустые контакты и отклоняет
+        // CreateClientPoint ("Не заполнен номер телефона" — живьём
+        // проверено, 2026-12-07).
+        $fullName = trim(
+            ($ordersUsers->name ?: $frontUser?->name ?: '') . ' ' . ($ordersUsers->last_name ?: $frontUser?->last_name ?: '')
+        ) ?: 'efrumos.md customer';
+
+        $districtId = $ordersUsers->district_id ?: $frontUser?->district_id;
+        $cityCode = $this->cityMapper->cityCodeFor($districtId ? (int) $districtId : null);
 
         // Самовывоз — у ordersUsers обычно нет адреса (клиент забирает сам),
         // 1С требует непустой Adress ("Не заполнен адрес торговой точки" —
         // живьём проверено). Берём адрес выбранного магазина самовывоза.
-        $address = $ordersUsers->address ?: '';
+        $address = $ordersUsers->address ?: $frontUser?->address ?: '';
         if ($address === '' && $order->delivery_method !== 'delivery' && $order->pickupShop?->itemByLang) {
             $address = trim(($order->pickupShop->itemByLang->name ?? '') . ', ' . ($order->pickupShop->itemByLang->address ?? ''), ', ');
         }
+
+        $phone = $ordersUsers->phone ?: $frontUser?->phone ?: '';
 
         // Owner зависит от способа доставки — см. комментарий у
         // config('services.onec') про owner_code_*. Ветка nova_courier/
@@ -305,7 +319,7 @@ class SoapOneCOrderGateway implements OneCOrderGateway
                 'FullDescription' => 'efrumos.md, заказ #' . $order->id,
                 'Contacts' => [
                     'items' => [[
-                        'PhoneNumber' => (string) ($ordersUsers->phone ?? ''),
+                        'PhoneNumber' => (string) $phone,
                         'ContactPerson' => $fullName,
                     ]],
                 ],
