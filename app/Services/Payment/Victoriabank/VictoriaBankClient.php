@@ -28,6 +28,7 @@ class VictoriaBankClient
         private readonly string $merchantUrl,
         private readonly string $country,
         private readonly string $merchGmt,
+        private readonly string $merchantAddress = '',
     ) {
     }
 
@@ -46,6 +47,7 @@ class VictoriaBankClient
             merchantUrl: $c['merchant_url'],
             country: $c['country'],
             merchGmt: $c['merch_gmt'],
+            merchantAddress: $c['merchant_address'] ?? '',
         );
     }
 
@@ -136,6 +138,7 @@ class VictoriaBankClient
                 'NONCE' => $nonce,
                 'BACKREF' => $backrefUrl,
                 'LANG' => 'ro',
+                'MERCH_ADDRESS' => $this->merchantAddress,
                 'P_SIGN' => $pSign,
             ],
         ];

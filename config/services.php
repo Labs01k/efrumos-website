@@ -106,6 +106,12 @@ return [
         'currency' => 'MDL',
         'merchant_name' => 'Solvex Lux SRL',
         'merchant_url' => env('APP_URL'),
+        // MERCH_ADDRESS — optional per bank's e-Gateway docs (не входит в
+        // P_SIGN), но банк заметил, что поле "Adresa comerciantului" на их
+        // странице оплаты пустое, и попросил проверить — раньше это поле
+        // просто никогда не отправлялось. Тот же юр.адрес, что в футере
+        // сайта (main-address, Договор 3.2.8).
+        'merchant_address' => env('VICTORIABANK_MERCH_ADDRESS', 'Chișinău, str. V.Alecsandri, 139/3, et.2'),
         'country' => 'md',
         'merch_gmt' => '+2',
 
