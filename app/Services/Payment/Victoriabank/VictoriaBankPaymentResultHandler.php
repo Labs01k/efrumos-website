@@ -6,6 +6,7 @@ use App\Enums\PaymentStatus;
 use App\Exceptions\Payment\InvalidPaymentStatusTransitionException;
 use App\Models\OrderPayment;
 use App\Models\Orders;
+use App\Services\Order\OrderConfirmationMailer;
 use App\Services\Payment\OrderPaymentStatusService;
 use Illuminate\Support\Facades\Log;
 
@@ -21,6 +22,7 @@ class VictoriaBankPaymentResultHandler
     public function __construct(
         private readonly VictoriaBankClient $client,
         private readonly OrderPaymentStatusService $paymentStatusService,
+        private readonly OrderConfirmationMailer $mailer,
     ) {
     }
 
@@ -66,12 +68,32 @@ class VictoriaBankPaymentResultHandler
         // captureAuthorizedPayment() ниже, вызванный либо по статусу
         // «Доставлен» от 1С (OneCOrderStatusWebhookController), либо
         // защитной job на 6-дневный потолок (ForceCaptureExpiringPayments).
+        $wasAlreadyAuthorized = $payment->authorized_at !== null;
+
         $payment->update([
             'rrn' => $rrn,
             'int_ref' => $intRef,
             'provider_status' => "ACTION={$action} RC={$rc}",
             'authorized_at' => $payment->authorized_at ?? now(),
         ]);
+
+        // Письмо-подтверждение клиенту не обязано ждать капчура (который по
+        // договору может уйти только через дни, на доставке) — все нужные
+        // для чека поля (RRN/код авторизации) уже есть на этом шаге.
+        // OrderConfirmationMailer::send() сам идемпотентен (ordersData.
+        // email_sent), так что дублирования с
+        // SendOrderConfirmationEmailAfterPayment (срабатывает позже, на
+        // переходе в Paid при капчуре) не будет.
+        if (!$wasAlreadyAuthorized) {
+            try {
+                $this->mailer->send($order);
+            } catch (\Throwable $e) {
+                Log::error('VictoriaBank: не удалось отправить письмо-подтверждение после авторизации', [
+                    'orders_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
     }
 
     /**

@@ -15,9 +15,11 @@ use Illuminate\Support\Facades\Mail;
  * один дублировалась в Front\OrderController (сайт) и
  * AppApi\AppOrderService (приложение). Собирает всё из $order по его связям,
  * поэтому одинаково годится и для немедленной отправки (cash — сразу при
- * создании заказа), и для отложенной (card — после реального капчура у
- * банка, когда появляются RRN/код авторизации/карта для чека, см.
- * App\Listeners\SendOrderConfirmationEmailAfterPayment).
+ * создании заказа), и для отложенной (card — после успешной авторизации у
+ * банка, см. VictoriaBankPaymentResultHandler::handle() — RRN/код
+ * авторизации для чека появляются уже тогда, ждать реального капчура не
+ * нужно; App\Listeners\SendOrderConfirmationEmailAfterPayment остаётся
+ * подстраховкой на случай ручного перевода заказа в Paid в обход банка).
  */
 class OrderConfirmationMailer
 {

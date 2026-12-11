@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\PaymentStatus;
 use App\Models\OrderPayment;
 use App\Services\Payment\Victoriabank\VictoriaBankPaymentResultHandler;
 use Illuminate\Console\Command;
@@ -33,6 +34,7 @@ class ForceCaptureExpiringPayments extends Command
         $cutoff = now()->subDays($days);
         $captured = 0;
         $failed = 0;
+        $skipped = 0;
 
         OrderPayment::query()
             ->where('provider', 'victoriabank')
@@ -41,11 +43,28 @@ class ForceCaptureExpiringPayments extends Command
             ->whereNull('capture_requested_at')
             ->where('authorized_at', '<=', $cutoff)
             ->with('order')
-            ->chunkById(100, function ($payments) use (&$captured, &$failed, $captureHandler, $days) {
+            ->chunkById(100, function ($payments) use (&$captured, &$failed, &$skipped, $captureHandler, $days) {
                 foreach ($payments as $payment) {
                     $order = $payment->order;
 
                     if (!$order) {
+                        continue;
+                    }
+
+                    // Заказ отменили/вернули, пока оплата висела только
+                    // авторизованной (ещё не списанной) — списывать деньги
+                    // по нему сейчас нельзя: Cancelled/Refunded тупиковые,
+                    // captureAuthorizedPayment() всё равно спишет деньги в
+                    // банке, а перевести заказ в Paid потом не сможет (см.
+                    // VictoriaBankPaymentResultHandler::safeTransition) —
+                    // деньги спишутся с клиента по отменённому заказу молча.
+                    if (in_array($order->payment_status, [PaymentStatus::Cancelled, PaymentStatus::Refunded], true)) {
+                        $skipped++;
+                        Log::warning('ForceCaptureExpiringPayments: пропущен — заказ уже ' . $order->payment_status->value . ', капчур не выполняется', [
+                            'orders_id' => $order->id,
+                            'authorized_at' => $payment->authorized_at,
+                        ]);
+
                         continue;
                     }
 
@@ -69,8 +88,8 @@ class ForceCaptureExpiringPayments extends Command
                 }
             });
 
-        $this->info("Принудительно списано: {$captured}, ошибок: {$failed}.");
-        Log::info('ForceCaptureExpiringPayments: прогон завершён', ['captured' => $captured, 'failed' => $failed]);
+        $this->info("Принудительно списано: {$captured}, ошибок: {$failed}, пропущено (отменён/возвращён): {$skipped}.");
+        Log::info('ForceCaptureExpiringPayments: прогон завершён', ['captured' => $captured, 'failed' => $failed, 'skipped' => $skipped]);
 
         return self::SUCCESS;
     }
