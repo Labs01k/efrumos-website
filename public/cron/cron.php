@@ -1,7 +1,10 @@
 <?php
 
+// onlyChangedExchange убран отсюда 11.12.2026: дублировал (дважды в час,
+// тем же вызовом getExchange(false)) уже существующий
+// `php artisan onec:sync-stock --changed` (Kernel.php, hourlyAt 35).
 $array_links = [
-    'https://www.efrumos.md/onlyChangedExchange',
+    // 'https://www.efrumos.md/onlyChangedExchange',
     'https://www.efrumos.md/generategoodsxml?list=all_b2c',
     'https://www.efrumos.md/generategoodsxml?list=all_b2c_cotril',
     'https://www.efrumos.md/generategoodsxml?list=all_b2c_runail',
