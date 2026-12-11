@@ -32,7 +32,11 @@ class OrderConfirmationMailer
             return;
         }
 
-        $email = $ordersUsers->email;
+        // orders_users.email у залогиненных покупателей часто пустой — форма
+        // оформления не всегда копирует контакты из аккаунта (живой случай:
+        // заказ 3308, email только в front_user, orders_users весь NULL).
+        // Падать молча на этом нельзя: письмо просто никуда не уходит.
+        $email = $ordersUsers->email ?: ($order->ordersFrontUser->email ?? null);
         if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return;
         }

@@ -84,11 +84,24 @@ class OrderIntegrationService
             // (VictoriaBankController::initiate()) и которая уйдёт обратно в
             // CreatePayment (OneCOrderIntegrationNotifier). Отсутствует —
             // OrdersData::amountDue() сам упадёт на расчёт сайта.
+            //
+            // total_price/delivery_cost (сайтовская оценка на момент
+            // оформления) тоже подтягиваем к цифрам 1С, когда они известны —
+            // иначе весь остальной код (письмо-подтверждение, админка,
+            // отчёты) продолжает показывать старую сайтовскую оценку, а не
+            // то, что реально спишет банк (живой случай: заказ 3308 — банк
+            // списал 400 по цифрам 1С, а письмо показывало 410 по
+            // сайтовскому delivery_cost=80 вместо 1С-шных 70). deliverySum
+            // отдельно может быть null (доставку обслуживает сторонний
+            // курьер, 1С её стоимость не знает, клиент платит курьеру сам) —
+            // в этом случае сайтовскую оценку не трогаем.
             if ($onecOrder->total !== null) {
                 $order->ordersData->update([
                     'onec_order_sum' => $onecOrder->orderSum,
                     'onec_delivery_sum' => $onecOrder->deliverySum,
                     'onec_total_sum' => $onecOrder->total,
+                    ...($onecOrder->orderSum !== null ? ['total_price' => $onecOrder->orderSum] : []),
+                    ...($onecOrder->deliverySum !== null ? ['delivery_cost' => $onecOrder->deliverySum] : []),
                 ]);
             }
         } catch (InsufficientStockException $e) {

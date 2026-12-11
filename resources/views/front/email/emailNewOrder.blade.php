@@ -168,7 +168,12 @@
                             <p style="margin: 0; font-weight: bold;">{{ ShowLabelById(207) }}:</p>
                         </td>
                         <td style="border: 1px solid #dbdbdb; padding: 15px; text-align: right;">
-                            <p style="margin: 0;">{{ getDefaultPriceFormat($orders_data->delivery_cost) }} {{ ShowLabelById(3) }}</p>
+                            {{-- 1С иногда даёт свою сумму доставки (onec_delivery_sum), отличную от
+                            delivery_cost сайта — именно она и легла в реальное списание у банка
+                            (см. OrdersData::amountDue()), поэтому показываем её, когда она есть,
+                            а не delivery_cost: иначе «Итого» в письме не сходится с чеком банка
+                            (живой случай: заказ 3308, клиент списание 400, письмо показывало 410). --}}
+                            <p style="margin: 0;">{{ getDefaultPriceFormat($orders_data->onec_delivery_sum ?? $orders_data->delivery_cost) }} {{ ShowLabelById(3) }}</p>
                         </td>
                     </tr>
                     <tr>
@@ -177,7 +182,7 @@
                         </td>
                         <td style="border: 1px solid #dbdbdb; padding: 15px; text-align: right;">
                             <p style="margin: 0;">
-                                {{ getDefaultPriceFormat($orders_data->delivery_cost + $orders_data->total_price) }} {{ ShowLabelById(3) }}</p>
+                                {{ getDefaultPriceFormat($orders_data->amountDue()) }} {{ ShowLabelById(3) }}</p>
                         </td>
                     </tr>
                     </tbody>
