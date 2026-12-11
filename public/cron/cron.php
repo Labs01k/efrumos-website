@@ -14,6 +14,11 @@ if(!empty($array_links) && count($array_links)){
     }
 }
 $current_hour = intval(date('H'));
+// Полный обмен (download в 2 часа + update в 3 часа) закомментирован 11.12.2026:
+// падал по памяти каждый день (веб-запрос через FPM, обычный лимит 128M,
+// без ini_set-фикса) и дублировал уже работающий `php artisan onec:sync-stock`
+// (Kernel.php, dailyAt 02:10, с memory_limit=1024M) — см. efrumos-docs.
+/*
 if($current_hour == 2){//at two o'clock download full update
     sleep(20);
     $full_exchange_url = 'https://www.efrumos.md/fullExchange/download';
@@ -24,6 +29,7 @@ if($current_hour == 3){//at three o'clock run full update
     $full_exchange_url = 'https://www.efrumos.md/fullExchange/update';
     file_get_contents_curl($full_exchange_url);
 }
+*/
 if($current_hour == 4){//at four o'clock run sitemap
     sleep(20);
     $sitemap_url = 'https://www.efrumos.md/generatesitemap';
