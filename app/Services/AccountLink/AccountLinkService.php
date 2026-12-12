@@ -89,12 +89,6 @@ class AccountLinkService
             throw new AccountLinkRedeemException('Токен не найден.', AccountLinkRedeemException::INVALID);
         }
 
-        if ($linkToken->used_at !== null) {
-            Log::warning('AccountLink: redeem — токен уже использован', ['token_id' => $linkToken->id, 'used_at' => $linkToken->used_at]);
-
-            throw new AccountLinkRedeemException('Токен уже использован.', AccountLinkRedeemException::USED);
-        }
-
         if ($linkToken->expires_at->isPast()) {
             Log::warning('AccountLink: redeem — токен истёк', ['token_id' => $linkToken->id, 'expires_at' => $linkToken->expires_at]);
 
@@ -121,7 +115,21 @@ class AccountLinkService
             }
         }
 
-        $linkToken->update(['used_at' => now()]);
+        // EFA-36 — атомарный claim вместо read-then-write: два параллельных
+        // redeem() с одним токеном (повтор сетевого запроса, двойной тап)
+        // не должны оба считаться успешным погашением — кто первый
+        // поставил used_at, тот и погасил, тот же паттерн, что в
+        // VictoriaBankPaymentResultHandler::captureAuthorizedPayment().
+        $claimed = AccountLinkToken::query()
+            ->whereKey($linkToken->id)
+            ->whereNull('used_at')
+            ->update(['used_at' => now()]);
+
+        if ($claimed === 0) {
+            Log::warning('AccountLink: redeem — токен уже использован', ['token_id' => $linkToken->id]);
+
+            throw new AccountLinkRedeemException('Токен уже использован.', AccountLinkRedeemException::USED);
+        }
 
         Log::info('AccountLink: токен погашен', ['token_id' => $linkToken->id, 'front_user_id' => $linkToken->front_user_id]);
 
