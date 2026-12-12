@@ -87,11 +87,15 @@ class CatalogController extends Controller
             $query->where('price_promo', '>', 0);
         }
 
+        // EFA-55 — пагинация должна быть стабильной (без дублей/пропусков
+        // между страницами): без финального tie-break по уникальной колонке
+        // товары с одинаковым price/position могли на LIMIT/OFFSET
+        // перемешаться между соседними страницами.
         match ($request->query('sort', 'popular')) {
             'new' => $query->orderByDesc('id'),
-            'price_asc' => $query->orderBy('price'),
-            'price_desc' => $query->orderByDesc('price'),
-            default => $query->orderByDesc('popular_element')->orderBy('position'),
+            'price_asc' => $query->orderBy('price')->orderBy('id'),
+            'price_desc' => $query->orderByDesc('price')->orderBy('id'),
+            default => $query->orderByDesc('popular_element')->orderBy('position')->orderBy('id'),
         };
 
         $page = $query

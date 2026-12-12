@@ -36,6 +36,34 @@ final class ProductPresenter
         ];
     }
 
+    /**
+     * EFA-68 — состав/применение/характеристики (объём и прочее) идут не
+     * отдельными колонками, а через общий параметр-движок CMS, тот же
+     * `ParametrDisplay()`, что и на сайте (resources/views/front/pages/
+     * catalog/detail-item.blade.php) — те же parametr_id для состава/
+     * применения из config('custom.front.*_parametr_id'), остальное —
+     * общий список характеристик (в т.ч. объём, если он заведён как параметр).
+     *
+     * @return array{composition: ?string, usage: ?string, parameters: array<int, array{id:int,name:string,value:string}>}
+     */
+    private static function parameters(GoodsItemId $goods): array
+    {
+        $all = collect(ParametrDisplay($goods->goods_subject_id, $goods->id, LANG_ID));
+
+        $compositionId = (int) config('custom.front.composition_parametr_id');
+        $usageId = (int) config('custom.front.usage_parametr_id');
+
+        return [
+            'composition' => $all->firstWhere('id', $compositionId)['value'] ?? null,
+            'usage' => $all->firstWhere('id', $usageId)['value'] ?? null,
+            'parameters' => $all
+                ->reject(fn ($one) => in_array($one['id'] ?? null, [$compositionId, $usageId], true))
+                ->map(fn ($one) => ['id' => $one['id'], 'name' => $one['name'], 'value' => $one['value']])
+                ->values()
+                ->all(),
+        ];
+    }
+
     /** Полная карточка товара. */
     public static function detail(GoodsItemId $goods): array
     {
@@ -50,6 +78,8 @@ final class ProductPresenter
             $shades = YouStarPalette::for($goods);
         }
 
+        $parameters = self::parameters($goods);
+
         return self::summary($goods) + [
             'articul' => $goods->articol,
             'barcode' => $goods->barcode,
@@ -60,6 +90,12 @@ final class ProductPresenter
             'short_description' => $goods->itemByLang->short_descr ?? null,
             // HTML из CMS — приложение показывает его как есть (WebView/rich text)
             'description' => $goods->itemByLang->body ?? null,
+            // EFA-68 — состав/применение, тот же parametr_id, что в CMS сайта
+            'composition' => $parameters['composition'],
+            'usage' => $parameters['usage'],
+            // Характеристики (в т.ч. объём, если заведён как параметр) — тот же
+            // набор, что в блоке «Характеристики» на сайте, без состава/применения
+            'parameters' => $parameters['parameters'],
             'images' => ShadePalette::galleryImages($goods)
                 ->map(fn ($image) => ['big' => $image['big'], 'thumb' => $image['thumb']])
                 ->values()
