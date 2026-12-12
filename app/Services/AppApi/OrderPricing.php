@@ -29,7 +29,7 @@ final class OrderPricing
     public const MAX_QTY = 99;
 
     /**
-     * @param array<int, array{product_id: int, qty: int}> $items
+     * @param array<int, array{product_id: int, qty: int, expected_price?: int|null}> $items
      */
     public static function quote(array $items, string $deliveryMethod, ?int $districtId = null, ?string $promoCode = null): Quote
     {
@@ -37,7 +37,10 @@ final class OrderPricing
         $wanted = [];
         foreach ($items as $item) {
             $id = (int) $item['product_id'];
-            $wanted[$id] = ($wanted[$id] ?? 0) + (int) $item['qty'];
+            if (!isset($wanted[$id])) {
+                $wanted[$id] = ['qty' => 0, 'expected_price' => isset($item['expected_price']) ? (int) $item['expected_price'] : null];
+            }
+            $wanted[$id]['qty'] += (int) $item['qty'];
         }
 
         $goods = GoodsItemId::whereIn('id', array_keys($wanted))
@@ -52,7 +55,8 @@ final class OrderPricing
         $problems = [];
         $itemsTotal = 0;
 
-        foreach ($wanted as $id => $qty) {
+        foreach ($wanted as $id => $want) {
+            $qty = $want['qty'];
             $one = $goods->get($id);
             $price = $one ? getGoodsPrice($one) : null;
 
@@ -61,19 +65,25 @@ final class OrderPricing
                 continue;
             }
 
-            if ((int) $one->in_stoc !== 1) {
+            // 1С проверяет заказ по остатку основного склада (products_count) —
+            // заказ больше остатка сайт создал бы, а 1С отклонила
+            if ((int) $one->in_stoc !== 1 || (int) $one->products_count === 0) {
                 $problems[] = ['product_id' => $id, 'reason' => 'out_of_stock'];
                 continue;
             }
 
-            // 1С проверяет заказ по остатку основного склада (products_count) —
-            // заказ больше остатка сайт создал бы, а 1С отклонила
-            if ($qty > (int) $one->products_count) {
-                $problems[] = ['product_id' => $id, 'reason' => 'insufficient_stock', 'available' => (int) $one->products_count];
-                continue;
+            $available = (int) $one->products_count;
+            if ($qty > $available) {
+                $problems[] = ['product_id' => $id, 'reason' => 'qty_reduced', 'requested' => $qty, 'available' => $available];
+                $qty = $available;
             }
 
             $unit = (int) $price->price;
+
+            if ($want['expected_price'] !== null && $want['expected_price'] !== $unit) {
+                $problems[] = ['product_id' => $id, 'reason' => 'price_changed', 'expected_price' => $want['expected_price'], 'price' => $unit];
+            }
+
             $lines[] = new QuoteLine($one, $qty, $unit);
             $itemsTotal += $unit * $qty;
         }

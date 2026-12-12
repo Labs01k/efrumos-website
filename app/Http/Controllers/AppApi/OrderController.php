@@ -208,6 +208,7 @@ class OrderController extends Controller
             'items' => 'required|array|min:1|max:' . OrderPricing::MAX_LINES,
             'items.*.product_id' => 'required|integer|min:1',
             'items.*.qty' => 'required|integer|min:1|max:' . OrderPricing::MAX_QTY,
+            'items.*.expected_price' => 'nullable|integer|min:0',
         ];
     }
 

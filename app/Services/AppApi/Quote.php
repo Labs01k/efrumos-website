@@ -21,9 +21,20 @@ final class Quote
     ) {
     }
 
+    /** Блокируют заказ только not_found/out_of_stock; qty_reduced и price_changed — только предупреждения. */
     public function isOrderable(): bool
     {
-        return $this->problems === [] && $this->lines !== [];
+        if ($this->lines === []) {
+            return false;
+        }
+
+        foreach ($this->problems as $problem) {
+            if (in_array($problem['reason'], ['not_found', 'out_of_stock'], true)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function totalQty(): int
