@@ -240,30 +240,32 @@ class ParseController extends Controller
 
     public function parseGoodsSubjectName()
     {
-        $all_goods_items = GoodsItemId::with('itemByLang', 'getSubjectId', 'getSubjectId.itemByLang', 'getSubjectId.parent', 'getBrand', 'getBrand.parent', 'getBrand.itemByLang')
-            ->get();
+        // Раньше грузило весь каталог (->get(), 7189+ товаров со связями
+        // бренд/категория/переводы) одним запросом в память — регулярно
+        // падало по OOM под обычным веб-лимитом 128M (видно в laravel.log,
+        // ~каждый день на /ro или /ru варианте). chunkById — тот же паттерн,
+        // что уже используют AutoCancelUnpaidOrders/ForceCaptureExpiringPayments.
+        GoodsItemId::with('itemByLang', 'getSubjectId', 'getSubjectId.itemByLang', 'getSubjectId.parent', 'getBrand', 'getBrand.parent', 'getBrand.itemByLang')
+            ->chunkById(500, function ($goods_items) {
+                foreach ($goods_items as $one_goods_item) {
 
-        if (!empty($all_goods_items) && count($all_goods_items)) {
-            foreach ($all_goods_items as $one_goods_item) {
+                    if ($one_goods_item->getBrand && $one_goods_item->getBrand->itemByLang && $one_goods_item->getBrand->parent && $one_goods_item->getBrand->parent->itemByLang)
+                        $goods_brand_name = $one_goods_item->getBrand->parent->itemByLang->name . '/' . $one_goods_item->getBrand->itemByLang->name;
+                    else
+                        $goods_brand_name = $one_goods_item->getBrand && $one_goods_item->getBrand->itemByLang ? $one_goods_item->getBrand->itemByLang->name : null;
 
-                if ($one_goods_item->getBrand && $one_goods_item->getBrand->itemByLang && $one_goods_item->getBrand->parent && $one_goods_item->getBrand->parent->itemByLang)
-                    $goods_brand_name = $one_goods_item->getBrand->parent->itemByLang->name . '/' . $one_goods_item->getBrand->itemByLang->name;
-                else
-                    $goods_brand_name = $one_goods_item->getBrand && $one_goods_item->getBrand->itemByLang ? $one_goods_item->getBrand->itemByLang->name : null;
-
-                if ($one_goods_item->getSubjectId && $one_goods_item->getSubjectId->parent && $one_goods_item->itemByLang && ($one_goods_item->itemBylang->subject_name == NULL || $one_goods_item->itemBylang->subject_nav_name == NULL || $one_goods_item->itemBylang->brand_nav_name == NULL)) {
-                    GoodsItem::where('goods_item_id', $one_goods_item->id)
-                        ->where('lang_id', LANG_ID)
-                        ->update([
-                            'subject_name' => $one_goods_item->getSubjectId->itemByLang->name,
-                            'subject_nav_name' => $one_goods_item->getSubjectId->parent->itemByLang->name . '/' . $one_goods_item->getSubjectId->itemByLang->name,
-                            'brand_nav_name' => $goods_brand_name ?? null
-                        ]);
+                    if ($one_goods_item->getSubjectId && $one_goods_item->getSubjectId->parent && $one_goods_item->itemByLang && ($one_goods_item->itemBylang->subject_name == NULL || $one_goods_item->itemBylang->subject_nav_name == NULL || $one_goods_item->itemBylang->brand_nav_name == NULL)) {
+                        GoodsItem::where('goods_item_id', $one_goods_item->id)
+                            ->where('lang_id', LANG_ID)
+                            ->update([
+                                'subject_name' => $one_goods_item->getSubjectId->itemByLang->name,
+                                'subject_nav_name' => $one_goods_item->getSubjectId->parent->itemByLang->name . '/' . $one_goods_item->getSubjectId->itemByLang->name,
+                                'brand_nav_name' => $goods_brand_name ?? null
+                            ]);
+                    }
                 }
-            }
-            return 'OK';
-        } else
-            return 'Array empty';
+            });
 
+        return 'OK';
     }
 }

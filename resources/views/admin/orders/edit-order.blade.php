@@ -237,7 +237,7 @@
                                         {{$orders->delivery_method ?? ''}}
                                         @if($orders->delivery_method == 'delivery')
                                             <span
-                                                class="badge bg-secondary">({{$orders->ordersData->delivery_cost ?? 0}}
+                                                class="badge bg-secondary">({{$orders->ordersData->onec_delivery_sum ?? $orders->ordersData->delivery_cost ?? 0}}
                                                 )</span>
                                         @endif
                                         @if($orders->delivery_method == 'pickup' && $orders->pickupShop && $orders->pickupShop->itemByLang)
@@ -252,7 +252,9 @@
                                     <span>{{$orders->ordersData->total_count ?? ''}}</span>
                                 </td>
                                 <td class="text-center">
-                                    <span>{{$orders->ordersData->total_price ?? ''}}</span>
+                                    {{-- 1С — реальная сумма, та, что спишет банк (см. OrdersData::amountDue()
+                                    и живой случай заказа 3308 с письмом-подтверждением). --}}
+                                    <span>{{$orders->ordersData->onec_order_sum ?? $orders->ordersData->total_price ?? ''}}</span>
                                 </td>
                                 <td class="text-center">
                                     <span

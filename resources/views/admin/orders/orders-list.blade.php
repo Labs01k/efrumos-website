@@ -99,13 +99,16 @@
                                             <span>{{$one_order->ordersData->total_count ?? __('variables.do_not_exist')}}</span>
                                         </td>
                                         <td class="text-center">
-                                            <span>{{$one_order->ordersData->total_price ?? __('variables.do_not_exist')}}</span>
+                                            {{-- 1С — реальная сумма, та, что спишет банк (см. OrdersData::amountDue()
+                                            и живой случай заказа 3308 с письмом-подтверждением) — показываем её,
+                                            когда есть, иначе сайтовскую оценку на момент оформления. --}}
+                                            <span>{{$one_order->ordersData->onec_order_sum ?? $one_order->ordersData->total_price ?? __('variables.do_not_exist')}}</span>
                                         </td>
                                         <td class="text-center">
                                             <span>{{$one_order->delivery_method ?? ''}}
                                                 @if($one_order->delivery_method == 'delivery')
                                                     <span
-                                                        class="badge bg-secondary">({{$one_order->ordersData->delivery_cost ?? 0}})</span>
+                                                        class="badge bg-secondary">({{$one_order->ordersData->onec_delivery_sum ?? $one_order->ordersData->delivery_cost ?? 0}})</span>
                                                 @endif
                                             </span>
                                         </td>
