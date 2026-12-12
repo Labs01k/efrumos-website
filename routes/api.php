@@ -55,6 +55,9 @@ Route::prefix('app/v1')
         Route::post('/favorites', [\App\Http\Controllers\AppApi\FavoriteController::class, 'store']);
         Route::delete('/favorites/{productId}', [\App\Http\Controllers\AppApi\FavoriteController::class, 'destroy'])->whereNumber('productId');
 
+        // EFA-24 — отчёт сверки для Filament-панели бэкенда (не для самого приложения).
+        Route::get('/admin/reconciliation', [\App\Http\Controllers\AppApi\ReconciliationController::class, 'show']);
+
         // E6-BES-02 — адреса приложения, тот же список, что в личном кабинете сайта.
         Route::get('/addresses', [\App\Http\Controllers\AppApi\AddressController::class, 'index']);
         Route::post('/addresses', [\App\Http\Controllers\AppApi\AddressController::class, 'store']);

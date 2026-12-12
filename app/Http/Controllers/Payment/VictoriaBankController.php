@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\Payment\PollVictoriaBankStatusJob;
 use App\Models\OrderPayment;
 use App\Models\Orders;
+use App\Models\UnmatchedPaymentCallback;
 use App\Services\Payment\OrderPaymentStatusService;
 use App\Services\Payment\Victoriabank\VictoriaBankClient;
 use App\Services\Payment\Victoriabank\VictoriaBankPaymentResultHandler;
@@ -257,6 +258,19 @@ class VictoriaBankController extends Controller
 
         if (!$order || !$payment) {
             Log::warning('VictoriaBank callback for unknown order', ['order' => $orderId]);
+
+            // EFA-24 — раньше терялось в логе, который никто не читает.
+            // Храним для отчёта сверки ("оплаты без заказа") — банк
+            // подтверждает, что деньги в игре, а мы не знаем, к какому
+            // заказу их отнести.
+            UnmatchedPaymentCallback::create([
+                'provider' => 'victoriabank',
+                'order_id_raw' => (string) $request->input('ORDER', ''),
+                'payload' => $request->all(),
+                'ip' => $request->ip(),
+                'created_at' => now(),
+            ]);
+
             return response()->json(['status' => 'ignored'], 200);
         }
 
