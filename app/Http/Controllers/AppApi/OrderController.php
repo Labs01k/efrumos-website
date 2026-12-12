@@ -8,6 +8,7 @@ use App\Models\Orders;
 use App\Services\AppApi\AppOrderService;
 use App\Services\AppApi\OrderPresenter;
 use App\Services\AppApi\OrderPricing;
+use App\Services\AppApi\Quote;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -173,6 +174,43 @@ class OrderController extends Controller
         }
 
         return response()->json(['success' => true, 'data' => OrderPresenter::detail($found)]);
+    }
+
+    /**
+     * EFA-128 — повтор заказа: товары старого заказа пересчитываем как
+     * обычный quote() по текущим ценам/остаткам, недоступные/изменившиеся
+     * попадают в problems. delivery_method берём 'pickup' как заглушку —
+     * реальную доставку клиент посчитает отдельным /orders/quote перед
+     * оформлением, здесь totals.delivery не значим.
+     */
+    public function repeat(Request $request, int $order): JsonResponse
+    {
+        $clientId = $this->clientId($request);
+
+        if ($clientId === null) {
+            return response()->json(['success' => false, 'message' => 'X-App-Client-Id header is required.'], 400);
+        }
+
+        $found = $this->ownedByClient(Orders::where('id', $order), $clientId)
+            ->where('deleted', 0)
+            ->with('basket')
+            ->first();
+
+        if (!$found) {
+            return response()->json(['success' => false, 'message' => 'Order not found.'], 404);
+        }
+
+        $items = $found->basket
+            ->map(fn ($line) => ['product_id' => (int) $line->goods_item_id, 'qty' => (int) $line->items_count])
+            ->filter(fn (array $item) => $item['qty'] > 0)
+            ->values()
+            ->all();
+
+        $quote = $items === []
+            ? new Quote([], [], 0, 0, 0)
+            : OrderPricing::quote($items, 'pickup');
+
+        return response()->json(['success' => true, 'data' => $quote->toArray() + ['orderable' => $quote->isOrderable()]]);
     }
 
     /**
