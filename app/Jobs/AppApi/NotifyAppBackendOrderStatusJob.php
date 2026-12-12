@@ -2,6 +2,7 @@
 
 namespace App\Jobs\AppApi;
 
+use App\Models\FrontUser;
 use App\Models\Orders;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -41,14 +42,38 @@ class NotifyAppBackendOrderStatusJob implements ShouldQueue
         public readonly string $changed,
         public readonly string $eventId,
         public readonly string $occurredAt,
+        public readonly string $clientId,
     ) {
     }
 
-    /** Ставит доставку в очередь, только если заказ из приложения и адрес приёмника настроен. Никогда не бросает. */
+    /**
+     * EFA-141 — для заказа из приложения клиент — app_client_id как и
+     * раньше; для заказа с сайта шлём push только если покупатель связал
+     * телефон с приложением (front_user.app_loyalty_client_id), иначе
+     * некому слать — push не про этот заказ, просто его нет у получателя.
+     */
+    private static function resolveAppClientId(Orders $order): ?string
+    {
+        if ($order->source === 'app') {
+            return $order->app_client_id;
+        }
+
+        return $order->front_user_id
+            ? FrontUser::where('id', $order->front_user_id)->value('app_loyalty_client_id')
+            : null;
+    }
+
+    /** Ставит доставку в очередь, только если есть кому слать (app_client_id) и настроен адрес приёмника. Никогда не бросает. */
     public static function dispatchFor(Orders $order, string $changed): void
     {
         try {
-            if ($order->source !== 'app' || !config('services.app_api.status_webhook_url')) {
+            if (!config('services.app_api.status_webhook_url')) {
+                return;
+            }
+
+            $clientId = self::resolveAppClientId($order);
+
+            if ($clientId === null) {
                 return;
             }
 
@@ -60,6 +85,7 @@ class NotifyAppBackendOrderStatusJob implements ShouldQueue
                 // время в миллисекундах: два разных изменения одного заказа подряд получают разные event_id
                 sprintf('order-%d-%s-%s', $order->id, $changed, $now->format('YmdHisv')),
                 $now->toIso8601String(),
+                $clientId,
             );
         } catch (\Throwable $e) {
             Log::error('AppApi: не удалось поставить в очередь уведомление о статусе заказа', [
@@ -74,7 +100,7 @@ class NotifyAppBackendOrderStatusJob implements ShouldQueue
         $url = config('services.app_api.status_webhook_url');
         $order = Orders::find($this->ordersId);
 
-        if (!$url || !$order || $order->source !== 'app') {
+        if (!$url || !$order) {
             return;
         }
 
@@ -87,7 +113,7 @@ class NotifyAppBackendOrderStatusJob implements ShouldQueue
                 'occurred_at' => $this->occurredAt,
                 'Data' => [[
                     'order_id' => $order->id,
-                    'client_id' => $order->app_client_id,
+                    'client_id' => $this->clientId,
                     'changed' => $this->changed,
                     // статусы на момент отправки, а не на момент изменения —
                     // приложению нужен актуальный, а не устаревший
