@@ -4,6 +4,7 @@ namespace App\Services\Payment\Victoriabank;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /**
  * VictoriaBank card payments via the e-Gateway CGI protocol — RSA-2048/
@@ -159,7 +160,7 @@ class VictoriaBankClient
         $timestamp = self::generateTimestamp();
         $pSign = $this->psignGenerate($order, $nonce, $timestamp, '21', $amountStr);
 
-        $response = Http::asForm()->timeout(30)->post($this->endpointUrl, [
+        $response = $this->postForm('TRTYPE=21 (complete)', $order, [
             'ORDER' => $order,
             'AMOUNT' => $amountStr,
             'CURRENCY' => $this->currency,
@@ -194,7 +195,7 @@ class VictoriaBankClient
         $timestamp = self::generateTimestamp();
         $pSign = $this->psignGenerate($order, $nonce, $timestamp, '24', $amountStr);
 
-        $response = Http::asForm()->timeout(30)->post($this->endpointUrl, [
+        $response = $this->postForm('TRTYPE=24 (reverse)', $order, [
             'ORDER' => $order,
             'AMOUNT' => $amountStr,
             'CURRENCY' => $this->currency,
@@ -228,7 +229,7 @@ class VictoriaBankClient
     {
         $order = self::formatOrderId($orderId);
 
-        $response = Http::asForm()->timeout(30)->post($this->endpointUrl, [
+        $response = $this->postForm('TRTYPE=90 (checkStatus)', $order, [
             'TERMINAL' => $this->terminalId,
             'TRTYPE' => '90',
             'TRAN_TRTYPE' => $tranTrtype,
@@ -236,6 +237,21 @@ class VictoriaBankClient
         ]);
 
         return self::parseHtmlHiddenInputs($response->body());
+    }
+
+    /** Shared POST + latency logging for the three TRTYPE calls that hit the bank over HTTP (TRTYPE=0 only builds a form for the browser to submit, it doesn't call out itself). */
+    private function postForm(string $operation, string $orderId, array $fields): \Illuminate\Http\Client\Response
+    {
+        $startedAt = microtime(true);
+        $response = Http::asForm()->timeout(30)->post($this->endpointUrl, $fields);
+
+        Log::info('VictoriaBank: ' . $operation, [
+            'order' => $orderId,
+            'status' => $response->status(),
+            'duration_ms' => (int) ((microtime(true) - $startedAt) * 1000),
+        ]);
+
+        return $response;
     }
 
     /**

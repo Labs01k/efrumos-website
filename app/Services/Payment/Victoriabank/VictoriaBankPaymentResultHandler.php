@@ -4,11 +4,13 @@ namespace App\Services\Payment\Victoriabank;
 
 use App\Enums\PaymentStatus;
 use App\Exceptions\Payment\InvalidPaymentStatusTransitionException;
+use App\Mail\OperatorAlertMail;
 use App\Models\OrderPayment;
 use App\Models\Orders;
 use App\Services\Order\OrderConfirmationMailer;
 use App\Services\Payment\OrderPaymentStatusService;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 /**
  * Shared between the callback webhook and the TRTYPE=90 polling fallback —
@@ -152,6 +154,10 @@ class VictoriaBankPaymentResultHandler
                 'rc' => $completion['RC'] ?? null,
                 'source' => $source,
             ]);
+            $this->alertOperator(
+                "VictoriaBank: capture не удался — заказ #{$order->id}",
+                "Заказ #{$order->id}: TRTYPE=21 capture не удался после успешной авторизации. RC=" . ($completion['RC'] ?? '?') . ", source={$source}. Деньги не списаны — проверить и, при необходимости, повторить capture вручную."
+            );
             $this->safeTransition($order, PaymentStatus::Failed, $source, 'capture failed RC=' . ($completion['RC'] ?? '?'));
         }
     }
@@ -191,10 +197,36 @@ class VictoriaBankPaymentResultHandler
                     'comment' => $comment,
                 ]);
 
+                // EFA-118 — скорее всего auto_cancel_24h сработала раньше,
+                // чем пришло подтверждение банка: заказ уже отменён/отказан,
+                // а деньги реально списаны. БП-9 — возврат через банк делает
+                // оператор вручную, но для этого ему нужно сначала узнать,
+                // что это произошло — отсюда сразу, не только из
+                // ReconciliationService::paymentsAfterCancel() при следующем
+                // просмотре отчёта.
+                $this->alertOperator(
+                    "VictoriaBank: оплата после отмены заказа — заказ #{$order->id}",
+                    "Заказ #{$order->id}: банк подтвердил оплату (source={$source}, {$comment}), но заказ уже в статусе «{$from->value}» и не может стать Paid. Нужна ручная сверка и, при необходимости, возврат денег через банк (БП-9)."
+                );
+
                 return;
             }
 
             Log::error($e->getMessage());
+        }
+    }
+
+    private function alertOperator(string $subject, string $message): void
+    {
+        $alertTo = config('services.integration.alert_email');
+        if (!$alertTo) {
+            return;
+        }
+
+        try {
+            Mail::to($alertTo)->send(new OperatorAlertMail($subject, $message));
+        } catch (\Throwable $e) {
+            Log::error('VictoriaBank: не удалось отправить алерт оператору', ['error' => $e->getMessage()]);
         }
     }
 }

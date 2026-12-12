@@ -79,6 +79,8 @@ class SoapOneCOrderGateway implements OneCOrderGateway
             return new OneCOrderResult($fakeId);
         }
 
+        $startedAt = microtime(true);
+
         try {
             $client = $this->client();
             $clientPointCode = $this->resolveClientPointCode($client, $order);
@@ -127,6 +129,7 @@ class SoapOneCOrderGateway implements OneCOrderGateway
                 'orders_id' => $order->id,
                 'onec_document_id' => $result['ObjectId'] ?? null,
                 'onec_object_code' => $result['ObjectCode'] ?? null,
+                'duration_ms' => (int) ((microtime(true) - $startedAt) * 1000),
             ]);
 
             [$orderSum, $deliverySum, $total] = self::parseAdditionalInfo($result['AdditionalInfo'] ?? null, $order->id);
@@ -172,6 +175,8 @@ class SoapOneCOrderGateway implements OneCOrderGateway
             return;
         }
 
+        $startedAt = microtime(true);
+
         try {
             $client = $this->client();
 
@@ -193,6 +198,7 @@ class SoapOneCOrderGateway implements OneCOrderGateway
             Log::info('1С CreatePayment: оплата записана', [
                 'onec_document_id' => $onecDocumentId,
                 'onec_payment_object_id' => $result['ObjectId'] ?? null,
+                'duration_ms' => (int) ((microtime(true) - $startedAt) * 1000),
             ]);
         } catch (IntegrationGatewayException $e) {
             throw $e;
@@ -224,6 +230,8 @@ class SoapOneCOrderGateway implements OneCOrderGateway
             return;
         }
 
+        $startedAt = microtime(true);
+
         try {
             $client = $this->client();
 
@@ -245,6 +253,7 @@ class SoapOneCOrderGateway implements OneCOrderGateway
             Log::info('1С CreateRefunds: возврат записан', [
                 'onec_document_id' => $onecDocumentId,
                 'onec_refund_object_id' => $result['ObjectId'] ?? null,
+                'duration_ms' => (int) ((microtime(true) - $startedAt) * 1000),
             ]);
         } catch (IntegrationGatewayException $e) {
             throw $e;
