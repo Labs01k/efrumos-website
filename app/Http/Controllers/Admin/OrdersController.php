@@ -30,7 +30,7 @@ class OrdersController extends Controller
 
         $orders = Orders::orderBy('created_at', 'desc')
             ->where('deleted', 0)
-            ->with('ordersUsers', 'ordersFrontUser')
+            ->with('ordersUsers', 'ordersFrontUser', 'payments')
             ->paginate(config('custom.back.orders_items_per_page'));
 
         $new_orders = Orders::where('seen', 0)->count();
@@ -430,6 +430,7 @@ class OrdersController extends Controller
 
                 $orders = Orders::orderBy('created_at', 'desc')
                     ->where('deleted', 0)
+                    ->with('payments')
                     ->where(function ($query) use ($concrete_search_key) {
                         $query->whereHas('ordersUsers', function ($q) use ($concrete_search_key) {
                             $q->where('name', 'LIKE', '%' . $concrete_search_key . '%')

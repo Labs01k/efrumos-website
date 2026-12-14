@@ -52,7 +52,7 @@
                     <div class="border rounded p-3 mb-3 d-lg-flex align-items-center gap-3">
                         <div>
                             <strong>{{ __('variables.payment_status') }}:</strong>
-                            <span id="payment-status-current">{{ $orders->payment_status?->label() ?? __('variables.payment_status_pending') }}</span>
+                            <span id="payment-status-current">{{ $orders->operatorPaymentStatusLabel() }}</span>
                         </div>
                         <div class="ms-lg-auto d-flex align-items-center gap-2 mt-2 mt-lg-0">
                             <select id="payment-status-select" class="form-select form-select-sm" style="width:auto;">

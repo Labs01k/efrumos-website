@@ -41,6 +41,29 @@ class Orders extends Model
     }
 
     /**
+     * Отдельный от PaymentStatus::label() текст для админки: голый "Ожидает
+     * оплаты" операторы читали как "деньги не пришли" — на деле банк уже
+     * заблокировал деньги (authorized_at), просто реальное списание
+     * (TRTYPE=21) ещё не прошло (confirmed_at пуст, ждёт доставки или
+     * 5-дневного фолбэка). Личный кабинет покупателя этот метод не
+     * использует — там обычный label(), не трогаем.
+     */
+    public function operatorPaymentStatusLabel(): string
+    {
+        if ($this->payment_status === PaymentStatus::Pending) {
+            $authorized = $this->payments->contains(
+                fn (OrderPayment $payment) => $payment->authorized_at !== null && $payment->confirmed_at === null
+            );
+
+            if ($authorized) {
+                return 'Авторизован';
+            }
+        }
+
+        return $this->payment_status?->label() ?? '—';
+    }
+
+    /**
      * Можно ли повторить оплату картой (п.1 ТЗ, только из оформления заказа).
      * Да — после ошибки оплаты или отмены на стороне банка (покупатель
      * отказался на странице банка). Нет — если заказ отменил менеджер:

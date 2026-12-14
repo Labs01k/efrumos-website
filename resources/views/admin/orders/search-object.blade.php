@@ -113,14 +113,16 @@
                                         </td>
                                         <td class="text-center">
                                             @php
-                                                $paymentBadgeClass = match ($one_order->payment_status) {
-                                                    \App\Enums\PaymentStatus::Paid => 'bg-success',
-                                                    \App\Enums\PaymentStatus::Failed => 'bg-danger',
-                                                    \App\Enums\PaymentStatus::Cancelled => 'bg-dark',
+                                                $operatorPaymentLabel = $one_order->operatorPaymentStatusLabel();
+                                                $paymentBadgeClass = match (true) {
+                                                    $one_order->payment_status === \App\Enums\PaymentStatus::Paid => 'bg-success',
+                                                    $one_order->payment_status === \App\Enums\PaymentStatus::Failed => 'bg-danger',
+                                                    $one_order->payment_status === \App\Enums\PaymentStatus::Cancelled => 'bg-dark',
+                                                    $operatorPaymentLabel === 'Авторизован' => 'bg-info text-dark',
                                                     default => 'bg-warning text-dark',
                                                 };
                                             @endphp
-                                            <span class="badge {{ $paymentBadgeClass }}">{{ $one_order->payment_status?->label() ?? '—' }}</span>
+                                            <span class="badge {{ $paymentBadgeClass }}">{{ $operatorPaymentLabel }}</span>
                                         </td>
                                         <td class="text-center">
                                             <span class="badge bg-secondary">{{ getDefaultDateFormatAdmin($one_order->created_at) }}</span>
