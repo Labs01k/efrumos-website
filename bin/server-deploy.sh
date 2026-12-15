@@ -161,13 +161,19 @@ BUILD_EXCLUDE=(--exclude='public/build')
 # (this host rate-limits a second key auth right after a successful one).
 PHP_UPLOAD_INI_B64="$(base64 -w0 php-conf.d/site-php-settings.ini 2>/dev/null || base64 php-conf.d/site-php-settings.ini | tr -d '\n')"
 
+# 2026-12-15 incident: storage/app/victoriabank-keys was NOT excluded on an
+# earlier version — tar tried to overwrite the server's real bank keys
+# (owned by www-data, different keys per environment by design), failed on
+# permissions mid-extraction, and aborted the whole remote script (set -e)
+# before composer/migrate/fpm-reload ran. Never sync these — real keys are
+# installed by hand per environment, same as .env.
 echo "==> Deploying $BRANCH to $ENVIRONMENT in one SSH session (sync + composer + migrations + patches + caches + fpm reload)"
 tar czf - \
   --exclude='.git' --exclude='.env' --exclude='mariadb.info' --exclude='php-conf.d' \
   --exclude='public/upfiles' "${BUILD_EXCLUDE[@]}" --exclude='vendor' \
   --exclude='node_modules' --exclude='storage/logs' --exclude='storage/framework' \
   --exclude='docker-compose*.yml' --exclude='Dockerfile' --exclude='docker' \
-  --exclude='bootstrap/cache' \
+  --exclude='bootstrap/cache' --exclude='storage/app/victoriabank-keys' \
   . | ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$(cat <<REMOTE_SCRIPT
 set -euo pipefail
 cd ~
