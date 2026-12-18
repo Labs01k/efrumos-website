@@ -61,4 +61,13 @@ class LoggingOneCOrderGateway implements OneCOrderGateway
             'payment_id' => $paymentId,
         ]);
     }
+
+    public function confirmTransaction(string $onecDocumentId, string $paymentId, float $amount): void
+    {
+        Log::info('[1C stub] confirmTransaction', [
+            'onec_document_id' => $onecDocumentId,
+            'amount' => $amount,
+            'payment_id' => $paymentId,
+        ]);
+    }
 }

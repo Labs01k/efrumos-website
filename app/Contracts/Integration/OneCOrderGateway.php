@@ -41,4 +41,15 @@ interface OneCOrderGateway
      * PaymentID in, ObjectResponce out).
      */
     public function markRefunded(string $onecDocumentId, float $amount, string $paymentId): void;
+
+    /**
+     * Письмо 1С по итогам созвона (2026-12-17/18), п.3 — SendTransactionConfirm:
+     * подтверждает 1С, что банк реально списал захолдованные деньги по заказу
+     * (TRTYPE=21 прошёл). Отдельная операция от CreatePayment/markPaid — та
+     * продолжает идти как шла, эта новая, специально под цепочку "1С шлёт
+     * статус TRTYPE21 → сайт делает TRTYPE=21 в банке → сайт подтверждает
+     * 1С, что списание прошло". Уточнить с 1С, не дублирует ли она markPaid
+     * по смыслу — пока оставляем обе, безопаснее добавить, чем что-то убрать.
+     */
+    public function confirmTransaction(string $onecDocumentId, string $paymentId, float $amount): void;
 }

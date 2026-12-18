@@ -2,9 +2,11 @@
 
 namespace App\Services\Payment\Victoriabank;
 
+use App\Contracts\Integration\OneCOrderGateway;
 use App\Enums\PaymentStatus;
 use App\Exceptions\Payment\InvalidPaymentStatusTransitionException;
 use App\Mail\OperatorAlertMail;
+use App\Models\IntegrationIdMapping;
 use App\Models\OrderPayment;
 use App\Models\Orders;
 use App\Services\Order\OrderConfirmationMailer;
@@ -25,6 +27,7 @@ class VictoriaBankPaymentResultHandler
         private readonly VictoriaBankClient $client,
         private readonly OrderPaymentStatusService $paymentStatusService,
         private readonly OrderConfirmationMailer $mailer,
+        private readonly OneCOrderGateway $oneC,
     ) {
     }
 
@@ -148,6 +151,7 @@ class VictoriaBankPaymentResultHandler
 
         if (($completion['RC'] ?? null) === '00') {
             $this->safeTransition($order, PaymentStatus::Paid, $source, 'RRN=' . $payment->rrn);
+            $this->confirmTransactionTo1C($order, $payment);
         } else {
             Log::error('VictoriaBank TRTYPE=21 capture failed after successful authorization', [
                 'order' => $order->id,
@@ -213,6 +217,39 @@ class VictoriaBankPaymentResultHandler
             }
 
             Log::error($e->getMessage());
+        }
+    }
+
+    /**
+     * Письмо 1С 2026-12-17/18, п.3 — после реального TRTYPE=21 подтверждаем
+     * 1С, что деньги списаны (SendTransactionConfirm). Best-effort: деньги
+     * уже реально списаны банком и статус заказа уже Paid — сбой этого шага
+     * не должен откатывать ни то, ни другое, только алертить оператора,
+     * чтобы подтвердить 1С вручную/повторить позже.
+     */
+    private function confirmTransactionTo1C(Orders $order, OrderPayment $payment): void
+    {
+        $mapping = IntegrationIdMapping::where('orders_id', $order->id)->first();
+
+        if (!$mapping?->onec_document_id) {
+            Log::error('VictoriaBank: нет onec_document_id — не могу подтвердить списание в 1С (SendTransactionConfirm)', [
+                'orders_id' => $order->id,
+            ]);
+
+            return;
+        }
+
+        try {
+            $this->oneC->confirmTransaction($mapping->onec_document_id, (string) $payment->id, $payment->amount_bani / 100);
+        } catch (\Throwable $e) {
+            Log::error('VictoriaBank: 1С SendTransactionConfirm не удался', [
+                'orders_id' => $order->id,
+                'error' => $e->getMessage(),
+            ]);
+            $this->alertOperator(
+                "1С SendTransactionConfirm не удался — заказ #{$order->id}",
+                "Заказ #{$order->id}: банк списал деньги (TRTYPE=21 OK), но подтвердить это 1С (SendTransactionConfirm) не удалось: {$e->getMessage()}. Деньги и статус заказа в порядке, 1С может не знать о списании — сверить вручную."
+            );
         }
     }
 

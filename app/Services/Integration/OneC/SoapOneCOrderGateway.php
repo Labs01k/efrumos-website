@@ -266,6 +266,60 @@ class SoapOneCOrderGateway implements OneCOrderGateway
     }
 
     /**
+     * SendTransactionConfirm — письмо 1С 2026-12-17/18, п.3. В отличие от
+     * CreatePayment/CreateRefunds, ответ здесь — не вложенный SOAP-объект, а
+     * голая JSON-строка в поле return (их же пример:
+     * {"IsError":false,"ErrorDescription":""}), поэтому toArray() сюда не
+     * подходит — она ушла бы в двойное json_encode строки вместо её разбора.
+     */
+    public function confirmTransaction(string $onecDocumentId, string $paymentId, float $amount): void
+    {
+        if (config('services.integration.onec_mock_mode')) {
+            Log::info('[1С MOCK] confirmTransaction — ONEC_MOCK_MODE is on', [
+                'onec_document_id' => $onecDocumentId,
+                'amount' => $amount,
+                'payment_id' => $paymentId,
+            ]);
+
+            return;
+        }
+
+        $startedAt = microtime(true);
+
+        try {
+            $client = $this->client();
+
+            $response = $client->SendTransactionConfirm([
+                'OrderId' => $onecDocumentId,
+                'PaymentID' => $paymentId,
+                'PaymentAmount' => $amount,
+            ]);
+
+            $raw = $response->return ?? '';
+            $result = is_string($raw) ? (json_decode($raw, true) ?: []) : self::toArray($raw);
+
+            if (!empty($result['IsError'])) {
+                throw new IntegrationGatewayException(
+                    "1С SendTransactionConfirm вернул ошибку для документа {$onecDocumentId}: " . ($result['ErrorDescription'] ?? 'без описания')
+                );
+            }
+
+            Log::info('1С SendTransactionConfirm: списание подтверждено', [
+                'onec_document_id' => $onecDocumentId,
+                'payment_id' => $paymentId,
+                'duration_ms' => (int) ((microtime(true) - $startedAt) * 1000),
+            ]);
+        } catch (IntegrationGatewayException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            throw new IntegrationGatewayException(
+                "1С confirmTransaction упал для документа {$onecDocumentId}: {$e->getMessage()}",
+                previous: $e
+            );
+        }
+    }
+
+    /**
      * Зарегистрированный покупатель — код точки продаж кэшируется на
      * FrontUser (повторные заказы переиспользуют её). Гость — новая точка
      * продаж на каждый заказ: у гостя нет постоянного идентификатора, на

@@ -44,6 +44,24 @@ class OneCOrderStatusWebhookController extends Controller
      */
     private const DELIVERED_STATUSES = ['Доставлен', 'СделкаЗавершена'];
 
+    /**
+     * Письмо 1С по итогам созвона (2026-12-17/18), п.1 — новый статус-триггер
+     * капчура, названный в их же письме буквально "TRTYPE21" (не человеческий
+     * статус вроде "Доставлен"). Шлётся ТОЛЬКО сайту (не в amoCRM), с полем
+     * order_id (= ObjectId заказа), при переходе заявки в "Завершена" из
+     * любого другого состояния, а также при аннулировании (капчур с
+     * последующим возвратом — сам возврат идёт отдельно, вручную, через
+     * статус "НеобходимоСделатьВозвратДенежныхСредств", который 1С шлёт
+     * напрямую в amoCRM/Bitrix, не нам). И в том, и в другом случае наша
+     * реакция одинаковая — списать (TRTYPE=21), поэтому отдельной ветки на
+     * "это аннулирование" здесь нет.
+     *
+     * Точное литеральное значение статуса не подтверждено 1С — пока только
+     * тестовый контур (2026-12-18). Если оно окажется другим на практике,
+     * поменять нужно только эту константу.
+     */
+    private const CAPTURE_TRIGGER_STATUS = 'TRTYPE21';
+
     public function __invoke(Request $request, VictoriaBankPaymentResultHandler $captureHandler): JsonResponse
     {
         $payload = $request->all();
@@ -63,11 +81,21 @@ class OneCOrderStatusWebhookController extends Controller
         }
 
         $number = $payload['xml_id'] ?? null;
+        $objectId = $payload['order_id'] ?? null;
         $status = $payload['status'] ?? null;
 
         $mapping = is_numeric($number)
             ? IntegrationIdMapping::where('onec_order_number', (int) $number)->first()
             : null;
+
+        // 2026-12-18 — 1С добавила order_id (= ObjectId, тот же GUID, что
+        // reserveOrder() сохраняет в onec_document_id) в структуру статуса;
+        // для CAPTURE_TRIGGER_STATUS это может прийти без xml_id вовсе —
+        // пробуем его, если по xml_id заказ не нашёлся.
+        if (!$mapping && is_string($objectId) && $objectId !== '') {
+            $mapping = IntegrationIdMapping::where('onec_document_id', $objectId)->first();
+        }
+
         $order = $mapping?->order;
 
         if (!$order || !is_string($status) || $status === '') {
@@ -85,7 +113,7 @@ class OneCOrderStatusWebhookController extends Controller
             'onec_order_status_synced_at' => now(),
         ]);
 
-        if (in_array($status, self::DELIVERED_STATUSES, true)) {
+        if (in_array($status, self::DELIVERED_STATUSES, true) || $status === self::CAPTURE_TRIGGER_STATUS) {
             $this->captureOnDelivery($order, $captureHandler);
         }
 
