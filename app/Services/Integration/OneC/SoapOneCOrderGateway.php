@@ -68,6 +68,20 @@ class SoapOneCOrderGateway implements OneCOrderGateway
 
     public function reserveOrder(Orders $order): OneCOrderResult
     {
+        // Выполняется в очереди (SubmitOrderToIntegrationLayerJob), не по
+        // HTTP — SetLocale не отрабатывает, а resolveClientPointCode() для
+        // самовывоза читает ShopsId::itemByLang(), жёстко завязанный на
+        // глобальную константу LANG_ID (живьём поймано на заказе #3117:
+        // "Undefined constant LANG_ID", 1С sync падал для всех заказов
+        // самовывозом). Тот же фикс, что уже есть в RebuildProductVariants
+        // для той же причины — определяем по фолбэк-локали из конфига.
+        if (!defined('LANG_ID')) {
+            define('LANG_ID', array_search(config('app.fallback_locale'), config('app.locales')));
+        }
+        if (!defined('LANG')) {
+            define('LANG', config('app.fallback_locale'));
+        }
+
         if (config('services.integration.onec_mock_mode')) {
             $fakeId = '1C-MOCK-' . $order->id . '-' . strtoupper(Str::random(6));
 
