@@ -82,6 +82,26 @@ class VictoriaBankPaymentResultHandler
             'authorized_at' => $payment->authorized_at ?? now(),
         ]);
 
+        // 1С-ова согласованная архитектура (1c-open-items.md, обновление
+        // 2026-09-25): CreatePayment — это сигнал «покупатель заплатил»,
+        // которого 1С ждёт сразу после оформления, не после капчура — у неё
+        // своё окно ~1 час, после которого неоплаченный заказ улетает в
+        // amoCRM со статусом «Ожидание». Капчур (TRTYPE=21) всё равно остаётся
+        // отложенным до доставки (п.2.7 договора с банком) — это отдельный,
+        // более поздний сигнал (SendTransactionConfirm, см.
+        // confirmTransactionTo1C() ниже), а не то же самое, что CreatePayment.
+        // Атомарная заявка — тот же приём, что и capture_requested_at: кто
+        // первым проставил onec_payment_requested_at (WHERE ... IS NULL), тот
+        // и шлёт CreatePayment, повторный callback банка это не задублирует.
+        $claimedPaymentNotice = OrderPayment::query()
+            ->whereKey($payment->id)
+            ->whereNull('onec_payment_requested_at')
+            ->update(['onec_payment_requested_at' => now()]);
+
+        if ($claimedPaymentNotice > 0) {
+            $this->notifyPaymentTo1C($order, $payment);
+        }
+
         // Письмо-подтверждение клиенту не обязано ждать капчура (который по
         // договору может уйти только через дни, на доставке) — все нужные
         // для чека поля (RRN/код авторизации) уже есть на этом шаге.
@@ -217,6 +237,40 @@ class VictoriaBankPaymentResultHandler
             }
 
             Log::error($e->getMessage());
+        }
+    }
+
+    /**
+     * 1С-ова согласованная архитектура (1c-open-items.md, 2026-09-25) —
+     * CreatePayment, сразу по авторизации (не по капчуру, см. вызов выше).
+     * Best-effort: деньги на карте уже реально захолдированы вне зависимости
+     * от исхода этого вызова, провал не должен ничего откатывать на сайте —
+     * только алертить оператора, т.к. у 1С на это окно ~1 час до эскалации
+     * в amoCRM.
+     */
+    private function notifyPaymentTo1C(Orders $order, OrderPayment $payment): void
+    {
+        $mapping = IntegrationIdMapping::where('orders_id', $order->id)->first();
+
+        if (!$mapping?->onec_document_id) {
+            Log::error('VictoriaBank: нет onec_document_id — не могу передать оплату в 1С (CreatePayment)', [
+                'orders_id' => $order->id,
+            ]);
+
+            return;
+        }
+
+        try {
+            $this->oneC->markPaid($mapping->onec_document_id, $payment->amount_bani / 100, (string) $payment->id);
+        } catch (\Throwable $e) {
+            Log::error('VictoriaBank: 1С CreatePayment не удался', [
+                'orders_id' => $order->id,
+                'error' => $e->getMessage(),
+            ]);
+            $this->alertOperator(
+                "1С CreatePayment не удался — заказ #{$order->id}",
+                "Заказ #{$order->id}: карта клиента авторизована, но передать оплату в 1С (CreatePayment) не удалось: {$e->getMessage()}. У 1С окно ~1 час, после которого неоплаченный заказ улетает в amoCRM — нужно повторить вручную как можно скорее."
+            );
         }
     }
 

@@ -3,7 +3,6 @@
 namespace App\Providers;
 
 use App\Events\OrderPaymentStatusChanged;
-use App\Listeners\ForwardPaymentStatusToIntegrationLayer;
 use App\Listeners\NotifyAppBackendOnPaymentStatusChange;
 use App\Listeners\SendOrderConfirmationEmailAfterPayment;
 use Illuminate\Auth\Events\Registered;
@@ -22,8 +21,15 @@ class EventServiceProvider extends ServiceProvider
         Registered::class => [
             SendEmailVerificationNotification::class,
         ],
+        // ForwardPaymentStatusToIntegrationLayer (Epic 1/1.3) снят отсюда
+        // 2026-12-22: раньше это был единственный путь, которым CreatePayment
+        // уходил в 1С — на переходе в Paid, то есть по факту капчура (TRTYPE=21
+        // на доставке). CreatePayment теперь шлётся сразу по авторизации
+        // (VictoriaBankPaymentResultHandler::handle() → notifyPaymentTo1C()),
+        // а капчур шлёт отдельный, новый сигнал (SendTransactionConfirm, см.
+        // confirmTransactionTo1C()). Если оставить этот листенер — на каждый
+        // капчур в 1С уйдёт повторный CreatePayment по уже оплаченному заказу.
         OrderPaymentStatusChanged::class => [
-            ForwardPaymentStatusToIntegrationLayer::class,
             NotifyAppBackendOnPaymentStatusChange::class,
             SendOrderConfirmationEmailAfterPayment::class,
         ],
