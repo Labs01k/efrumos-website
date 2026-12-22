@@ -256,6 +256,10 @@ class VictoriaBankPaymentResultHandler
             Log::error('VictoriaBank: нет onec_document_id — не могу передать оплату в 1С (CreatePayment)', [
                 'orders_id' => $order->id,
             ]);
+            $this->alertOperator(
+                "1С CreatePayment не удался — заказ #{$order->id}",
+                "Заказ #{$order->id}: карта клиента авторизована, но у заказа нет сопоставления с 1С (onec_document_id) — передать оплату (CreatePayment) не удалось. У 1С окно ~1 час, после которого неоплаченный заказ улетает в amoCRM — нужно разобраться и повторить вручную как можно скорее."
+            );
 
             return;
         }
@@ -289,6 +293,10 @@ class VictoriaBankPaymentResultHandler
             Log::error('VictoriaBank: нет onec_document_id — не могу подтвердить списание в 1С (SendTransactionConfirm)', [
                 'orders_id' => $order->id,
             ]);
+            $this->alertOperator(
+                "1С SendTransactionConfirm не удался — заказ #{$order->id}",
+                "Заказ #{$order->id}: банк списал деньги (TRTYPE=21 OK), но у заказа нет сопоставления с 1С (onec_document_id) — подтвердить списание (SendTransactionConfirm) не удалось. Деньги и статус заказа в порядке, 1С может не знать о списании — сверить вручную."
+            );
 
             return;
         }
