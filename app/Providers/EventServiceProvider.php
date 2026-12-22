@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Events\OrderPaymentStatusChanged;
 use App\Listeners\NotifyAppBackendOnPaymentStatusChange;
+use App\Listeners\ReleaseVictoriaBankHoldOnCancellation;
 use App\Listeners\SendOrderConfirmationEmailAfterPayment;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
@@ -32,6 +33,7 @@ class EventServiceProvider extends ServiceProvider
         OrderPaymentStatusChanged::class => [
             NotifyAppBackendOnPaymentStatusChange::class,
             SendOrderConfirmationEmailAfterPayment::class,
+            ReleaseVictoriaBankHoldOnCancellation::class,
         ],
     ];
 
